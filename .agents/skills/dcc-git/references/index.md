@@ -249,7 +249,7 @@ jobs:
       github.event.issue.pull_request &&
       startsWith(github.event.comment.body, '/documentation') &&
       (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER')
-    uses: DCC-BS/ci-workflows/.github/workflows/llm-doc-update-conditional.yml@8b031be53aee5210c6b392115bd941c80e798d60 # v10.0.1
+    uses: DCC-BS/ci-workflows/.github/workflows/llm-doc-update-conditional.yml@734498168d18be2b0c99667aa243faabe6b7f0a5 # v10.0.8
     with:
       doc_repo: "DCC-BS/documentation"
       doc_path: "markdown"
