@@ -295,7 +295,9 @@ mise run docker:build
 DOCKER_BUILDKIT=1 HF_TOKEN=hf_xxx docker build --secret id=hf_token,env=HF_TOKEN -t faster_whisper:latest .
 ```
 Without the secret the build still succeeds, but pyannote downloads on the first diarized
-request instead. Note: `compose.yaml` mounts the `hugging_face_cache` named volume over the
+request instead. `mise run docker:build` needs a resolvable `HF_TOKEN` (a Proton session or a
+non-empty raw token in `.env`; an empty `HF_TOKEN=` does not skip the lookup). To build without
+a token, run `docker build -t faster_whisper:latest .` directly, without `--secret`. Note: `compose.yaml` mounts the `hugging_face_cache` named volume over the
 cache path; an empty volume is seeded from the baked cache on first `up`, but a volume that
 was already populated by an older image keeps its contents (remove it to pick up new bakes).
 
