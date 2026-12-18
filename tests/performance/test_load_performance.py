@@ -3,7 +3,7 @@
 Executes end-to-end performance measurements on long audio assets from tests/assets/
 for single requests and multi-concurrent requests (with and without diarization).
 Writes structured tracking results into eval_results/load_test_pytest_results.json.
-Only executed when explicitly running 'make performance' or 'pytest -m performance'.
+Only executed when explicitly running 'mise run performance' or 'pytest -m performance'.
 """
 
 import json
