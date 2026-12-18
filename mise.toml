@@ -40,8 +40,14 @@ uv run pre-commit install
 [tasks.env-check]
 description = "🔑 Validate environment and resolve secrets via varlock"
 alias = "env"
-depends = ['pass-login']
-run = "varlock load"
+# No `pass-login` dependency: a raw HF_TOKEN in .env does not need a Proton session.
+# Run `mise run pass-login` once when the token comes from Proton Pass.
+run = '''
+varlock load || {
+    echo "If the Proton Pass lookup failed, run 'mise run pass-login' once, or set HF_TOKEN in .env." >&2
+    exit 1
+}
+'''
 
 # ── Run ───────────────────────────────────────────────────────────────────────
 

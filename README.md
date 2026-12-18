@@ -308,6 +308,10 @@ if they differ) and `WHISPER_MODEL_REVISION` a full 40-character commit hash. Th
 stops if the cache holds any model other than the pinned ones, so the SBOM is always complete.
 pyannote appears in the SBOM only when the build baked it.
 
+The SBOM describes the files baked into the image. The service still loads the models by
+name, so with network access it can fetch a newer upstream commit at runtime, which the SBOM
+does not list. `refs/main` in the baked cache makes the pinned commit the one used offline.
+
 #### Startup warmup
 
 Each worker loads the default Whisper model (pinned resident so the idle TTL never unloads
