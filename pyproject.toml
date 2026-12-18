@@ -76,10 +76,10 @@ pythonpath = ["src"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
-    "integration: marks tests as integration tests (run with 'make integration')",
+    "integration: marks tests as integration tests (run with 'mise run integration')",
     "unit: mark tests as unit tests.",
     "model: mark tests that load a real Whisper model (slow, GPU-bound, run serially).",
-    "performance: mark tests as performance/load tests (run with 'make performance').",
+    "performance: mark tests as performance/load tests (run with 'mise run performance').",
 ]
 filterwarnings = [
     "ignore",

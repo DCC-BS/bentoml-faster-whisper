@@ -242,14 +242,14 @@ uv run python launch.py
 
 | Command | Scope |
 | --- | --- |
-| `make test` | Fast unit tests (no model weights loaded) |
-| `make test-cov` | Same suite plus coverage — terminal report, `coverage.xml`, `junit.xml` |
-| `make test-model` | Unit tests that load a real Whisper model (slow, needs a GPU) |
-| `make test-all` | Every unit test, model-backed ones included |
-| `make integration` | Integration tests against a running service (`make run` first) |
-| `make test-performance` | Performance pytest suite (concurrency and decoding contracts) |
-| `make performance` | E2E load-test benchmark against a running service, writes `eval_results/load_test_results.json` |
-| `make eval-quality` | Quality evaluation (WER, CER, BLEU) against the curated test suite |
+| `mise run test` | Fast unit tests (no model weights loaded) |
+| `mise run test:cov` | Same suite plus coverage — terminal report, `coverage.xml`, `junit.xml` |
+| `mise run test:model` | Unit tests that load a real Whisper model (slow, needs a GPU) |
+| `mise run test:all` | Every unit test, model-backed ones included |
+| `mise run integration` | Integration tests against a running service (`mise run serve` first) |
+| `mise run test:performance` | Performance pytest suite (concurrency and decoding contracts) |
+| `mise run performance` | E2E load-test benchmark against a running service, writes `eval_results/load_test_results.json` |
+| `mise run eval-quality` | Quality evaluation (WER, CER, BLEU) against the curated test suite |
 
 Coverage is measured on the fast unit suite only, and that is what CI uploads to
 [Codecov](https://codecov.io/gh/DCC-BS/bentoml-faster-whisper). Integration and load tests
@@ -258,14 +258,14 @@ not see the code they exercise; model-backed tests need a GPU and downloaded wei
 not run in CI either. Coverage is opt-in (`--cov`) rather than a default `addopts` entry, so
 the other suites stay unaffected.
 
-`make performance` is a benchmark, not a pass/fail suite: start the service (`make run`),
+`mise run performance` is a benchmark, not a pass/fail suite: start the service (`mise run serve`),
 then run it to record wall-clock and throughput numbers per scenario into
 `eval_results/load_test_results.json` (git-ignored, appended to across runs) — the reference
-point when judging whether a change actually made things faster. `make test-performance` is
+point when judging whether a change actually made things faster. `mise run test:performance` is
 the pytest half of that story: assertions about concurrency and decoding behaviour that run
 without a served instance.
 
-Both `make performance` and `make eval-quality` need our Whisper evaluation pipeline set up
+Both `mise run performance` and `mise run eval-quality` need our Whisper evaluation pipeline set up
 locally — see the private [DCC-BS/research](https://github.com/DCC-BS/research) repository
 (`whisper-evaluation`) for the pipeline and its data. Point `WHISPER_EVAL_REPO` at your
 checkout of it (see `.env.example`). Without that setup, the fast unit suite, model tests and
@@ -286,12 +286,13 @@ The image pre-downloads the default models at build time (`tools/download_models
 the first request needs no network round-trip. The whisper model (`large-v2` by default,
 override with `--build-arg DEFAULT_WHISPER_MODEL=...`, together with `WHISPER_MODEL_REPO`
 and `WHISPER_MODEL_REVISION`, see below) is always baked. The gated pyannote
-weights are baked only when `HF_TOKEN` is passed as a BuildKit secret — `make docker-build`
-wires this from the `HF_TOKEN` env var:
+weights are baked only when `HF_TOKEN` is passed as a BuildKit secret — `mise run docker:build`
+resolves it from Proton Pass via varlock (`pass://DCC-KI/HUGGING_FACE_TOKEN/TOKEN`, declared in
+`.env.schema`; run `mise run pass-login` once, or override with a raw `HF_TOKEN=` in `.env`):
 ```bash
-HF_TOKEN=hf_xxx make docker-build
+mise run docker:build
 # or directly:
-DOCKER_BUILDKIT=1 docker build --secret id=hf_token,env=HF_TOKEN -t faster_whisper:latest .
+DOCKER_BUILDKIT=1 HF_TOKEN=hf_xxx docker build --secret id=hf_token,env=HF_TOKEN -t faster_whisper:latest .
 ```
 Without the secret the build still succeeds, but pyannote downloads on the first diarized
 request instead. Note: `compose.yaml` mounts the `hugging_face_cache` named volume over the

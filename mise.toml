@@ -1,36 +1,161 @@
 [tools]
 uv = "0.13.14"
+"github:dmno-dev/varlock" = { version = "1.26.0", version_prefix = "varlock@" }
+pass-cli = "latest"
+"aqua:docker/buildx" = "0.39.1"
+
+[plugins]
+pass-cli = "https://github.com/DCC-BS/mise-proton-pass-cli"
 
 [hooks]
 postinstall = { task = "install" }
+enter = { task = "enter-checks" }
 
 # ── Setup ─────────────────────────────────────────────────────────────────────
 
+[tasks.buildx-link]
+description = "🔗 Link the mise-managed buildx binary into ~/.docker/cli-plugins"
+hide = true
+run = '''
+mkdir -p ~/.docker/cli-plugins
+# aqua installs buildx's binary as docker-cli-plugin-docker-buildx; the docker CLI
+# discovers plugins as ~/.docker/cli-plugins/docker-buildx.
+ln -sf "$(mise where aqua:docker/buildx)/docker-cli-plugin-docker-buildx" \
+    ~/.docker/cli-plugins/docker-buildx
+'''
+
 [tasks.install]
-description = "Create the virtual environment"
+description = "🚀 Creating virtual environment using uv and installing pre-commit hooks"
 alias = "i"
+depends = ["buildx-link"]
 sources = ["pyproject.toml", "uv.lock"]
-outputs = [".venv"]
-run = "uv sync"
+outputs = [".venv", ".git/hooks/pre-commit"]
+run = '''
+uv sync
+uv run pre-commit install
+'''
+
+# ── Secrets ───────────────────────────────────────────────────────────────────
+
+[tasks.env-check]
+description = "🔑 Validate environment and resolve secrets via varlock"
+alias = "env"
+depends = ['pass-login']
+run = "varlock load"
+
+# ── Run ───────────────────────────────────────────────────────────────────────
+
+[tasks.serve]
+description = "🚀 Run the BentoML service"
+alias = "r"
+depends = ['env-check']
+run = "varlock run -- uv run --env-file .env bentoml serve bentoml_faster_whisper.service:FasterWhisper -p 50001"
+
+[tasks."serve:prod"]
+description = "🚀 Run the BentoML service in production-like mode (IS_PROD=true, JSON logging)"
+env = { IS_PROD = "true" }
+depends = ['env-check']
+run = "varlock run -- uv run --env-file .env bentoml serve bentoml_faster_whisper.service:FasterWhisper -p 50001"
 
 # ── Quality ───────────────────────────────────────────────────────────────────
 
 [tasks.check]
-description = "Verify lockfile, lint, format, and type-check"
+description = "🧪 Verify lockfile, lint via pre-commit, type-check, and scan for secret leaks"
 alias = "c"
-run = "make check"
+run = [
+    "uv lock --locked",
+    "uv run pre-commit run -a",
+    "uv run ty check .",
+    "varlock scan",
+]
 
 [tasks.ci-check]
-description = "Same checks as `check`, failing instead of fixing"
-run = "make check"
+description = "🧪 Same checks as `check`, failing instead of fixing"
+# No `varlock scan`: it resolves schema secrets (HF_TOKEN from Proton Pass), which needs a
+# pass-cli session CI doesn't have. `check` runs it locally instead.
+run = [
+    "uv lock --locked",
+    "uv run pre-commit run -a",
+    "uv run ty check .",
+]
+
+[tasks.ci]
+description = "🤖 Run all CI checks (lint, types, fast tests with coverage)"
+depends = ['ci-check', 'test:unit']
 
 # ── Testing ───────────────────────────────────────────────────────────────────
 
-[tasks."test:unit"]
-description = "Run the unit tests"
+[tasks.test]
+description = "🧪 Run fast unit tests (no model weights loaded)"
 alias = "t"
-run = "cp -n .env.example .env; make test-cov"
+run = "uv run --env-file .env python -m pytest -m 'not integration and not model and not performance'"
 
-[tasks.ci]
-description = "Run all CI checks"
-depends = ["ci-check", "test:unit"]
+[tasks."test:cov"]
+description = "🧪 Run fast unit tests with coverage (writes coverage.xml + junit.xml for CI/Codecov)"
+run = "uv run --env-file .env python -m pytest -m 'not integration and not model and not performance' --cov --cov-report=term-missing --cov-report=xml --junitxml=junit.xml"
+
+[tasks."test:unit"]
+description = "🧪 CI entry: ensure .env exists, run fast tests with coverage"
+run = '''
+cp -n .env.example .env
+uv run --env-file .env python -m pytest -m 'not integration and not model and not performance' --cov --cov-report=term-missing --cov-report=xml --junitxml=junit.xml
+'''
+
+[tasks."test:model"]
+description = "🧪 Run unit tests that load a real Whisper model (slow, needs a GPU)"
+depends = ['env-check']
+run = "varlock run -- uv run python -m pytest -m 'model and not integration and not performance'"
+
+[tasks."test:all"]
+description = "🧪 Run every unit test, model-backed ones included"
+depends = ['env-check']
+run = "varlock run -- uv run python -m pytest -m 'not integration and not performance'"
+
+[tasks.integration]
+description = "🧪 Run integration tests against a running service (excluding load tests)"
+depends = ['env-check']
+run = "varlock run -- uv run python -m pytest -m 'integration and not performance'"
+
+[tasks."test:performance"]
+description = "🧪 Run performance pytest suite"
+depends = ['env-check']
+run = "varlock run -- uv run python -m pytest -m performance"
+
+[tasks.performance]
+description = "📊 Run E2E load-test benchmark (records metrics to eval_results/load_test_results.json)"
+depends = ['env-check']
+run = "varlock run -- uv run --env-file .env python tools/load_test.py"
+
+[tasks."eval-quality"]
+description = "📊 Run quality evaluation (WER, CER, BLEU) against the curated test suite (set WHISPER_EVAL_REPO to your whisper-evaluation checkout)"
+depends = ['env-check']
+run = "varlock run -- uv run --env-file .env python tools/eval_quality.py"
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+
+[tasks."docker:build"]
+description = "🐳 Build and tag the Docker image (HF_TOKEN via varlock as BuildKit secret)"
+depends = ['env-check']
+run = '''
+VERSION=$(uv version --short)
+varlock run -- env DOCKER_BUILDKIT=1 docker build --secret id=hf_token,env=HF_TOKEN \
+    -t quay.io/ktbs/fd-itbs/faster-whisper:v$VERSION .
+'''
+
+[tasks."docker:push"]
+description = "🐳 Push the Docker image to quay.io/ktbs/fd-itbs/faster-whisper"
+run = '''
+VERSION=$(uv version --short)
+docker push quay.io/ktbs/fd-itbs/faster-whisper:v$VERSION
+'''
+
+[tasks."docker:up"]
+description = "🐳 Build and run the Docker container via compose"
+alias = "up"
+depends = ['env-check']
+run = "varlock run -- docker compose up -d"
+
+[tasks."docker:down"]
+description = "🐳 Stop and remove the Docker container"
+alias = "down"
+run = "docker compose down"
