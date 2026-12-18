@@ -1,7 +1,14 @@
 # Stage 1: Build
 FROM nvidia/cuda:13.5.1-runtime-ubuntu24.04 AS build
 
+# curl and jq are for models-sbom (below)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl jq && \
+    rm -rf /var/lib/apt/lists/*
+
 COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /uvx /bin/
+# Lists the baked-in models as a CycloneDX file, from the shared mise base image
+COPY --from=ghcr.io/dcc-bs/dcc-docker-images/mise:13-slim /usr/local/bin/models-sbom /usr/local/bin/models-sbom
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -22,13 +29,36 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # cached independently of application source changes (re-runs only when the script or the
 # deps change). The gated pyannote weights need HF_TOKEN as a BuildKit secret; without it
 # the whisper model is still baked and pyannote is skipped (see tools/download_models.py).
+#
+# The models are pinned to commits, so the image holds exactly the files the SBOM names.
+# DEFAULT_WHISPER_MODEL is the alias the service loads; WHISPER_MODEL_REPO must be the
+# repository it resolves to (the build stops if not). When you change either, change
+# WHISPER_MODEL_REVISION with it: the full 40-character commit hash from the model's
+# Hugging Face page. Same for PYANNOTE_REVISION.
 ARG DEFAULT_WHISPER_MODEL=large-v2
+ARG WHISPER_MODEL_REPO=Systran/faster-whisper-large-v2
+ARG WHISPER_MODEL_REVISION=f0fe81560cb8b68660e564f55dd99207059c092e
+ARG PYANNOTE_REVISION=3533c8cf8e369892e6b79ff1bf80f7b0286a54ee
 RUN --mount=type=secret,id=hf_token \
     --mount=type=bind,source=tools/download_models.py,target=/tmp/download_models.py \
     HF_HOME=/opt/models \
     DEFAULT_WHISPER_MODEL="${DEFAULT_WHISPER_MODEL}" \
+    WHISPER_MODEL_REPO="${WHISPER_MODEL_REPO}" \
+    WHISPER_MODEL_REVISION="${WHISPER_MODEL_REVISION}" \
+    PYANNOTE_REVISION="${PYANNOTE_REVISION}" \
     HF_TOKEN="$(cat /run/secrets/hf_token 2>/dev/null || true)" \
     /app/.venv/bin/python /tmp/download_models.py
+
+# List the baked-in models in the image SBOM: a CycloneDX file with each model's commit and
+# the SHA-256 of its files, which BuildKit's SBOM scan (syft) reads from inside the image.
+# pyannote is listed only when the build baked it (HF_TOKEN secret). The file lives in /app,
+# outside the hugging_face_cache volume mount.
+RUN set -eu; \
+    hub=/opt/models/hub; \
+    set -- "${WHISPER_MODEL_REPO}@${WHISPER_MODEL_REVISION}=${hub}/models--$(echo "${WHISPER_MODEL_REPO}" | sed 's|/|--|g')/snapshots/${WHISPER_MODEL_REVISION}"; \
+    pyannote="${hub}/models--pyannote--speaker-diarization-community-1/snapshots/${PYANNOTE_REVISION}"; \
+    if [ -d "${pyannote}" ]; then set -- "$@" "pyannote/speaker-diarization-community-1@${PYANNOTE_REVISION}=${pyannote}"; fi; \
+    models-sbom /app/models.cdx.json "$@"
 
 COPY . /app
 

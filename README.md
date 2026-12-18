@@ -284,7 +284,8 @@ docker build -t faster_whisper:latest .
 
 The image pre-downloads the default models at build time (`tools/download_models.py`) so
 the first request needs no network round-trip. The whisper model (`large-v2` by default,
-override with `--build-arg DEFAULT_WHISPER_MODEL=...`) is always baked. The gated pyannote
+override with `--build-arg DEFAULT_WHISPER_MODEL=...`, together with `WHISPER_MODEL_REPO`
+and `WHISPER_MODEL_REVISION`, see below) is always baked. The gated pyannote
 weights are baked only when `HF_TOKEN` is passed as a BuildKit secret — `make docker-build`
 wires this from the `HF_TOKEN` env var:
 ```bash
@@ -296,6 +297,15 @@ Without the secret the build still succeeds, but pyannote downloads on the first
 request instead. Note: `compose.yaml` mounts the `hugging_face_cache` named volume over the
 cache path; an empty volume is seeded from the baked cache on first `up`, but a volume that
 was already populated by an older image keeps its contents (remove it to pick up new bakes).
+
+The baked models are pinned to commits (`WHISPER_MODEL_REVISION`, `PYANNOTE_REVISION`) and
+listed in the image SBOM: the build writes `/app/models.cdx.json` (CycloneDX, each model with
+its commit and the SHA-256 of its files), which BuildKit's SBOM scan reads from inside the
+image. To change a model, change the build args together: `DEFAULT_WHISPER_MODEL` is the
+alias the service loads, `WHISPER_MODEL_REPO` the repository it resolves to (the build stops
+if they differ) and `WHISPER_MODEL_REVISION` a full 40-character commit hash. The build also
+stops if the cache holds any model other than the pinned ones, so the SBOM is always complete.
+pyannote appears in the SBOM only when the build baked it.
 
 #### Startup warmup
 
