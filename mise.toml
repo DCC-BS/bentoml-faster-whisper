@@ -1,5 +1,5 @@
 [tools]
-uv = "0.13.17"
+uv = "0.14.0"
 "github:dmno-dev/varlock" = { version = "1.26.0", version_prefix = "varlock@" }
 pass-cli = "latest"
 "aqua:docker/buildx" = "0.39.1"
